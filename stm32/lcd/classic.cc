@@ -6,6 +6,8 @@
 #include <cstring>
 #include "official_strings.h"
 #include "art_names.h"
+#include "captions.h"
+#include "../oracle.h"
 
 extern "C" {
 uint32_t now_ms(void);
@@ -99,6 +101,13 @@ static void initialize() {
     ui.width_=128;
     ui.height_=160;
     ui.SetupUI();
+    auto *chat=ui.chat_message_label_;
+    int chat_height=3*theme.text.value->line_height+4;
+    lv_obj_set_height(ui.bottom_bar_,chat_height+6);
+    lv_obj_set_style_pad_hor(ui.bottom_bar_,4,0);
+    lv_obj_set_size(chat,120,chat_height);
+    lv_obj_set_style_text_line_space(chat,2,0);
+    lv_label_set_long_mode(chat,LV_LABEL_LONG_WRAP);
 #ifdef VOICE_SENSORS
     temperature_label=lv_label_create(lv_screen_active());
     lv_obj_set_style_text_font(temperature_label,theme.text.value,0);
@@ -127,7 +136,17 @@ extern "C" void display_emotion(const char *name) {
     }
 }
 extern "C" void display_chat(const char *role,const char *text) {
-    if (ui.setup_ui_called_) ui.SetChatMessage(role,text);
+    if (!ui.setup_ui_called_ || oracle_page_now()!=APP_CLOSED) return;
+    static bool last_assistant;
+    bool assistant=std::strcmp(role,"assistant")==0;
+    if (!*text) {
+        captions_clear();
+        ui.SetChatMessage(role,"");
+    } else {
+        lv_obj_remove_flag(ui.bottom_bar_,LV_OBJ_FLAG_HIDDEN);
+        captions_show(ui.chat_message_label_,text,assistant && last_assistant);
+    }
+    last_assistant=assistant;
 }
 extern "C" void display_volume(int percent) {
     if (!ui.setup_ui_called_) return;
@@ -152,6 +171,7 @@ extern "C" void display_service(void) {
         lv_obj_remove_flag(ui.status_label_,LV_OBJ_FLAG_HIDDEN);
         notification_deadline=0;
     }
+    captions_service();
     lv_timer_handler();
 }
 #ifdef VOICE_MANDARIN
@@ -172,7 +192,7 @@ extern "C" void official_status(const char *state) {
         std::snprintf(hint,sizeof(hint),WAKE_WORD_HINT,wake_word);
         size_t used=std::strlen(hint);
         std::snprintf(hint+used,sizeof(hint)-used," · 右键应用");
-        ui.SetChatMessage("system",!std::strcmp(state,wake_state) ? hint : "按键开始");
+        display_chat("system",!std::strcmp(state,wake_state) ? hint : "按键开始");
         display_emotion("neutral");
     } else if (!std::strcmp(state,"LISTENING")) {
         label=LISTENING;

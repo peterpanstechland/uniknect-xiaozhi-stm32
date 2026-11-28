@@ -79,7 +79,7 @@ enum action oracle_input(enum action key,bool shake,bool connected) {
         page=page==APP_MENU?APP_CLOSED:APP_MENU;
     } else if (page==APP_MENU) {
         if (key==NAV_NEXT || key==NAV_PREV) app=(app+(key==NAV_NEXT?1:ORACLE_COUNT-1))%ORACLE_COUNT;
-        else if (key==BUTTON_TALK || key==NAV_FORWARD) page=APP_READY;
+        else if (key==BUTTON_TALK) page=APP_READY;
         else return IDLE;
     } else if (page==APP_READY) {
         if (app==ZODIAC && (key==NAV_NEXT || key==NAV_PREV))

@@ -89,12 +89,45 @@ for state in ("SAY YES","LISTENING","SPEAKING"):
     assert (255,0,255) not in panel.getdata()
     screens.append(panel.copy())
 assert ImageChops.difference(screens[1],screens[2]).crop((0,45,128,108)).getbbox()
-assert ImageChops.difference(screens[1],screens[2]).crop((0,126,128,160)).getbbox()
+assert ImageChops.difference(screens[1],screens[2]).crop((0,100,128,160)).getbbox()
 preview=Image.new("RGB",(392,160),"#cccccc")
 for i,im in enumerate(screens): preview.paste(im,(132*i,0))
 preview.resize((784,320),Image.Resampling.NEAREST).save(out/"official-lcd.png")
 print("PASS: classic upstream LVGL, full-screen RGB565 flush, different user/TTS subtitles and emotion")
 
+def check_pages(submit):
+    global tick
+    chunks=("天地之间有风有雨，慢慢走也能看清眼前的路。"*4,"灯亮以后再走下一步。")
+    displayed=[]
+    def watch(u,addr,size,data):
+        ptr=u.reg_read(UC_ARM_REG_R1)
+        if ptr:
+            raw=bytes(u.mem_read(ptr,256)).split(b"\0",1)[0]
+            if raw:
+                value=raw.decode()
+                lines=value.splitlines()
+                plain="".join(lines)
+                if plain in "".join(chunks):
+                    assert all(not line.startswith(("，","。")) for line in lines)
+                    displayed.append(plain)
+    setter=sym["lv_label_set_text"]&~1
+    hook=cpu.hook_add(UC_HOOK_CODE,watch,begin=setter,end=setter)
+    try:
+        submit(chunks[0]); refresh()
+        first=panel.copy()
+        submit(chunks[1]); refresh()
+        assert len(displayed)==1 and displayed[0]!=chunks[0], "First page was clipped or replaced too early"
+        tick+=15000; refresh()
+        second=panel.copy()
+        for _ in range(10): tick+=15000; refresh()
+        assert "".join(displayed)=="".join(chunks), "Lost, repeated, or split UTF-8 text"
+        assert ImageChops.difference(first,second).getbbox()
+        return first,second
+    finally:
+        cpu.hook_del(hook)
+
+call("display_chat","user","请解读")
+chat_pages=check_pages(lambda text: call("display_chat","assistant",text))
 if "oracle_input" in sym:
     # Actions match voice.h. Exercise the same controller as the five-way switch.
     right,left,down,up,interpret=12,13,14,15,16
@@ -106,8 +139,11 @@ if "oracle_input" in sym:
     random_value=7
     cpu.hook_add(UC_HOOK_CODE,lambda *_:cpu.reg_write(UC_ARM_REG_R0,random_value),begin=rng,end=rng)
     def state(): return call("oracle_page_now")
+    # PC1 readings captured with antennas above the display and the key below.
+    assert [call("nav_key",adc) for adc in (90,3405,2062,744,1315,4095,381)]==[2,5,3,4,1,0,6]
     key(right); refresh()
     assert state()==1
+    key(right); assert state()==1
     views=[panel.copy()]
     result_ptr=next(value for name,value in sym.items() if name.partition(".")[0]=="result")
     for app in range(4):
@@ -128,6 +164,8 @@ if "oracle_input" in sym:
         tick+=700
         assert key(0,online=False)==0 and state()==4
         assert key(0)==interpret and key(0)==0
+        if app==3:
+            reading_pages=check_pages(lambda text: call("oracle_caption",text))
         call("oracle_finished",0)
         original=bytes(cpu.mem_read(result_ptr,80))
         key(ok); tick+=700
@@ -146,4 +184,8 @@ if "oracle_input" in sym:
     gallery=Image.new("RGB",(128*len(views),160))
     for i,img in enumerate(views): gallery.paste(img,(128*i,0))
     gallery.resize((gallery.width*2,320),Image.Resampling.NEAREST).save(out/"apps-preview.png")
+    subtitles=Image.new("RGB",(512,160))
+    for i,img in enumerate((*chat_pages,*reading_pages)): subtitles.paste(img,(i*128,0))
+    subtitles.resize((1024,320),Image.Resampling.NEAREST).save(out/"wrapped-subtitles.png")
+    print("PASS: five measured ADC directions, center-only confirmation, full multi-page chat and app subtitles")
     print("PASS: four animations, five-way navigation, shake draw, zodiac wrap, offline result, single submit and same-result retry")

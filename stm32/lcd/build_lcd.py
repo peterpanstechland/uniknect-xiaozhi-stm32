@@ -66,7 +66,7 @@ def library(arm, out, *, mandarin=False, sensors=False):
         units.extend(src.joinpath(folder).rglob("*.c"))
     units += list(src.joinpath("font").glob("lv_font.c")) + [src / "font/lv_font_montserrat_14.c"]
     units += [FONTS/"src"/n for n in ("font_material_symbols_14_1.c","font_material_symbols_30_4.c","cbin_font.c")]
-    units += [out / "assets.S", HERE / "classic.cc", HERE / "oracle_ui.cc"]
+    units += [out / "assets.S", HERE / "classic.cc", HERE / "oracle_ui.cc", HERE / "captions.cc"]
     objdir = out / "lcd-objects"
     objdir.mkdir(exist_ok=True)
     flags = ["-mcpu=cortex-m4","-mthumb","-mfpu=fpv4-sp-d16","-mfloat-abi=hard","-Os","-g",

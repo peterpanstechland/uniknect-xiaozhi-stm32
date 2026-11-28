@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "../oracle.h"
+#include "captions.h"
 
 namespace {
 constexpr int width=96,height=56;
@@ -16,6 +17,7 @@ lv_image_dsc_t sprite;
 uint8_t *pixels;
 const lv_font_t *font;
 int last_page=-1,last_app=-1;
+bool reading_text;
 
 void dot(int x,int y,int color) {
     if (unsigned(x)>=width || unsigned(y)>=height) return;
@@ -102,7 +104,7 @@ lv_obj_t *label(int x,int y,int w,int h,uint32_t color) {
     lv_obj_set_pos(o,x,y); lv_obj_set_size(o,w,h);
     lv_obj_set_style_text_font(o,font,0);
     lv_obj_set_style_text_color(o,lv_color_hex(color),0);
-    lv_label_set_long_mode(o,LV_LABEL_LONG_CLIP);
+    lv_label_set_long_mode(o,LV_LABEL_LONG_WRAP);
     return o;
 }
 void visible(lv_obj_t *o,bool show) {
@@ -117,9 +119,9 @@ void open_panel() {
     lv_obj_set_style_bg_opa(panel,LV_OPA_COVER,0);
     lv_obj_remove_flag(panel,LV_OBJ_FLAG_SCROLLABLE);
     title=label(7,4,114,19,paper);
-    hint=label(3,140,122,19,muted);
+    hint=label(4,138,120,22,muted);
     lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
-    caption=label(4,85,120,49,paper);
+    caption=label(4,85,120,50,paper);
     lv_obj_set_style_text_align(caption,LV_TEXT_ALIGN_CENTER,0);
     for(int i=0;i<ORACLE_COUNT;i++) {
         rows[i]=label(7,28+i*26,114,23,paper);
@@ -148,15 +150,19 @@ extern "C" void oracle_ui_font(const lv_font_t *f) { font=f; }
 extern "C" void oracle_draw(int page,int app,unsigned frame,const char *text,const char *help) {
     if(page==APP_CLOSED) {
         if(panel) {
+            captions_clear();
             lv_obj_delete(panel); panel=nullptr;
             if(pixels) { lv_image_cache_drop(&sprite); lv_free(pixels); pixels=nullptr; }
         }
         last_page=-1; return;
     }
-    if(!panel) open_panel();
+    if(!panel) { captions_clear(); open_panel(); }
     if(page!=last_page || app!=last_app || page!=APP_MOTION) {
         bool menu=page==APP_MENU;
-        lv_label_set_text(title,menu?"小智应用":oracle_names[app]);
+        if(page!=APP_DONE && page!=APP_READING) { captions_clear(); reading_text=false; }
+        bool transcript=reading_text && (page==APP_READING || page==APP_DONE);
+        lv_obj_set_height(title,transcript?39:19);
+        lv_label_set_text(title,transcript?oracle_result():(menu?"小智应用":oracle_names[app]));
         lv_obj_set_style_text_color(title,lv_color_hex(menu?paper:colors[app]),0);
         for(int i=0;i<ORACLE_COUNT;i++) {
             visible(rows[i],menu);
@@ -165,13 +171,28 @@ extern "C" void oracle_draw(int page,int app,unsigned frame,const char *text,con
                 lv_obj_set_style_text_color(rows[i],lv_color_hex(i==app?ink:paper),0);
             }
         }
-        visible(art,!menu); visible(caption,!menu);
-        if(!menu) lv_label_set_text(caption,text);
+        visible(art,!menu && !transcript); visible(caption,!menu);
+        if(!menu && !transcript) {
+            lv_obj_set_pos(caption,4,85);
+            lv_obj_set_size(caption,120,50);
+            lv_obj_set_style_text_align(caption,LV_TEXT_ALIGN_CENTER,0);
+            lv_label_set_text(caption,text);
+        }
         lv_label_set_text(hint,help);
     }
-    if(pixels && page!=APP_MENU) picture(page,app,frame);
+    if(pixels && page!=APP_MENU && !reading_text) picture(page,app,frame);
     last_page=page; last_app=app;
 }
 extern "C" void oracle_caption(const char *text) {
-    if(panel && last_page==APP_READING) lv_label_set_text(caption,text);
+    if(!panel || last_page!=APP_READING || !*text || std::strncmp(text,"% ",2)==0) return;
+    if(!reading_text) {
+        visible(art,false);
+        lv_obj_set_height(title,39);
+        lv_label_set_text(title,oracle_result());
+        lv_obj_set_pos(caption,5,47); lv_obj_set_size(caption,118,86);
+        lv_obj_set_style_text_align(caption,LV_TEXT_ALIGN_LEFT,0);
+        lv_obj_set_style_text_line_space(caption,2,0);
+    }
+    captions_show(caption,text,reading_text);
+    reading_text=true;
 }

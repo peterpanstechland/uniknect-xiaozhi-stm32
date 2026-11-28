@@ -205,15 +205,16 @@ int take_volume_steps(void) {
     taskEXIT_CRITICAL();
     return steps;
 }
-/* Shield NAV is pulled up by 1k. Up 4.7k, down 220R, center 470R to ground. */
+/* With the antennas on top and joystick below the LCD, the measured PC1
+   codes for up, right, down, left, center were 90, 3405, 2062, 744, 1315. */
 enum nav_key { NAV_OPEN, NAV_CENTER, NAV_UP, NAV_DOWN, NAV_LEFT, NAV_RIGHT, NAV_OTHER };
-static enum nav_key nav_key(unsigned adc) {
+static __attribute__((noinline)) enum nav_key nav_key(unsigned adc) {
     if (adc > 3720) return NAV_OPEN;
-    if (adc >= 2900 && adc <= 3620) return NAV_UP;
-    if (adc >= 450 && adc <= 1000) return NAV_DOWN;
+    if (adc >= 2900 && adc <= 3620) return NAV_RIGHT;
+    if (adc >= 450 && adc <= 1000) return NAV_LEFT;
     if (adc >= 1060 && adc <= 1600) return NAV_CENTER;
-    if (adc < 220) return NAV_LEFT;
-    if (adc >= 1750 && adc <= 2370) return NAV_RIGHT;
+    if (adc < 220) return NAV_UP;
+    if (adc >= 1750 && adc <= 2370) return NAV_DOWN;
     return NAV_OTHER;
 }
 #endif
