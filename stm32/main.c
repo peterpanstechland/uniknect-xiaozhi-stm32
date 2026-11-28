@@ -2,6 +2,9 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stdio.h>
+#ifdef VOICE_OFFICIAL_LCD
+#include "oracle.h"
+#endif
 #ifdef VOICE_SENSORS
 #include "sensors/sensors.h"
 #endif
@@ -154,7 +157,13 @@ static void retry_delay(unsigned *ms) {
 #ifdef VOICE_SENSORS
     uint32_t began=now_ms();
     while (now_ms()-began < *ms) {
-        if (sensors_take_shake(1200)) shake_feedback();
+        bool shake=sensors_take_shake(1200);
+#ifdef VOICE_OFFICIAL_LCD
+        enum action key=next_action(0);
+        if (oracle_page_now()!=APP_CLOSED || key==NAV_FORWARD) oracle_input(key,shake,false);
+        else
+#endif
+        if (shake) shake_feedback();
         display_service();
         pause_ms(100);
     }
@@ -167,13 +176,33 @@ static void retry_delay(unsigned *ms) {
 
 static enum action wait_for_first_turn(void) {
 #ifdef VOICE_WAKE
+#ifdef VOICE_OFFICIAL_LCD
+    if (oracle_page_now()==APP_CLOSED)
+#endif
     status(wake_arm() ? WAKE_PROMPT : "PRESS TO TALK");
 #else
     status("PRESS TO TALK");
 #endif
     uint32_t last_check = now_ms();
     for (;;) {
-        enum action action = idle_action(150);
+        enum action action;
+#ifdef VOICE_OFFICIAL_LCD
+        bool in_app=oracle_page_now()!=APP_CLOSED;
+        action=in_app?next_action(25):idle_action(150);
+        bool shake=false;
+#ifdef VOICE_SENSORS
+        shake=sensors_take_shake(1200);
+#endif
+        if (in_app || action==NAV_FORWARD || action==NAV_BACK || action==NAV_PREV || action==NAV_NEXT) {
+            action=oracle_input(action,shake,true);
+            if (in_app && oracle_page_now()==APP_CLOSED) status(wake_arm()?WAKE_PROMPT:"PRESS TO TALK");
+        } else if (action==IDLE && shake) {
+#ifdef VOICE_SENSORS
+            wake_disarm(); shake_feedback(); wake_arm();
+#endif
+        }
+#else
+        action=idle_action(150);
 #ifdef VOICE_SENSORS
         if (action==IDLE && sensors_take_shake(1200)) {
             wake_disarm();
@@ -181,11 +210,17 @@ static enum action wait_for_first_turn(void) {
             wake_arm();
         }
 #endif
+#endif
 #ifdef VOICE_WAKE
         speaker_service();
 #endif
 #ifdef VOICE_XZ_MQTT
-        if (!xz_idle_control()) return IDLE;
+        if (!xz_idle_control()) {
+#ifdef VOICE_OFFICIAL_LCD
+            if (action==APP_INTERPRET) oracle_finished(false);
+#endif
+            return IDLE;
+        }
         if (action == END_SESSION) action = IDLE;
 #endif
         log_trigger(action);
@@ -273,6 +308,9 @@ static void assistant(void *arg) {
             retry_ms = 1000;
         }
         if (!connect_cloud(pending)) {
+#ifdef VOICE_OFFICIAL_LCD
+            if (pending==APP_INTERPRET) { oracle_finished(false); requested=false; }
+#endif
             mic_discard();
             /* Never start recording a delayed first request after a failed handshake. */
             log_line("AI CONNECT FAILED");
@@ -281,6 +319,15 @@ static void assistant(void *arg) {
             continue;
         }
         retry_ms = 1000;
+#ifdef VOICE_OFFICIAL_LCD
+        if (pending==APP_INTERPRET) {
+            bool ok=xz_interpret_result(oracle_result(),oracle_instruction());
+            if (ws_is_open()) xz_end_session(true);
+            oracle_finished(ok);
+            requested=false;
+            continue;
+        }
+#endif
         if (pending == IDLE) {
 #ifdef VOICE_WAKE
             status(wake_arm() ? WAKE_PROMPT : "PRESS TO TALK");
@@ -297,6 +344,15 @@ static void assistant(void *arg) {
             }
             if (action == IDLE)
                 continue;
+#ifdef VOICE_OFFICIAL_LCD
+            if (action==NAV_FORWARD) {
+                xz_end_session(true);
+                requested=false;
+                oracle_input(action,false,true);
+                break;
+            }
+            if (action==NAV_BACK || action==NAV_PREV || action==NAV_NEXT) continue;
+#endif
 #ifdef VOICE_XZ_MQTT
             if (action == END_SESSION) {
                 xz_end_session(true);

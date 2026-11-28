@@ -8,6 +8,7 @@ SECTIONS {
  .isr_vector : { KEEP(*(.isr_vector)) } > SRAM
  .lcd : {
    *libofficial_lcd.a:*(.text* .rodata*)
+   *(.text.lcd_english_classifier .text.arm_q7* .text.arm_relu* .text.arm_nn* .text.arm_depthwise*)
    *(.rodata*)
    . = ALIGN(4);
  } > LCD

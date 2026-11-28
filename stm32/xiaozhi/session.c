@@ -1,5 +1,9 @@
 #include "opus.h"
 #include "wire.h"
+#ifdef VOICE_OFFICIAL_LCD
+#include "../oracle.h"
+static bool app_draw_served;
+#endif
 #ifdef VOICE_WAKE
 #include "wake.h"
 #endif
@@ -56,6 +60,10 @@ static bool speaker_rpc(const char *json) {
                  "\"description\":\"Set the device speaker volume in percent\","
                  "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"volume\":{\"type\":\"integer\","
                  "\"minimum\":0,\"maximum\":100}},\"required\":[\"volume\"]}}"
+#ifdef VOICE_OFFICIAL_LCD
+                 ",{\"name\":\"self.divination.get_draw\",\"description\":\"抽签结果工具。读取设备屏幕当前摇签、塔罗、星座或掷筊的实际结果及解读提示。\","
+                 "\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+#endif
 #ifdef VOICE_SENSORS
                  ",{\"name\":\"self.board.get_readings\",\"description\":\"Read current physical device data. Use for ambient temperature, humidity, light, movement, shaking, GPS signal or position. Report unavailable values honestly. Request location only for a position question.\","
                  "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"view\":{\"type\":\"string\",\"enum\":[\"environment\",\"motion\",\"gnss\",\"location\"]}},\"required\":[\"view\"]}}"
@@ -73,6 +81,15 @@ static bool speaker_rpc(const char *json) {
             int actual=speaker_set_percent(json_number(json,"payload.params.arguments","volume",-1));
             if (actual>=0) snprintf(desc,sizeof desc,"%d%%",actual);
         }
+#ifdef VOICE_OFFICIAL_LCD
+        if (!strcmp(tool,"self.divination.get_draw") && oracle_page_now()==APP_READING) {
+            int n=snprintf(desc,sizeof desc,"%s。%s先复述结果，再按娱乐和自我反思来讲，限两句话。",
+                           oracle_result(),oracle_instruction());
+            if (n<0 || (size_t)n>=sizeof desc) return false;
+            app_draw_served=true;
+            log_line("APP DRAW TOOL CALLED");
+        }
+#endif
 #ifdef VOICE_SENSORS
         if (!strcmp(tool,"self.board.get_readings")) {
             char view[20];
@@ -156,6 +173,11 @@ static void update_caption(const char *type) {
     char text[sizeof payload];
     if (json_field((char *)payload,NULL,"text",text,sizeof text)>0 && unescape_caption(text)) {
         display_chat(role,text);
+        if (*role=='a' && oracle_page_now()==APP_READING) {
+            oracle_caption(text);
+            log_line("APP INTERPRETATION");
+            log_line(text);
+        }
         log_line(*role=='u' ? "LCD STT SUBTITLE" : "LCD TTS SUBTITLE");
     }
 }
@@ -781,6 +803,16 @@ static bool audio(Playback *p, OpusDecoder *dec) {
 static int next_reply_packet(Playback *p, OpusDecoder *dec, unsigned timeout) {
     uint32_t start = now_ms();
     for (;;) {
+#ifdef VOICE_OFFICIAL_LCD
+        if (oracle_page_now()==APP_READING) {
+            enum action key=next_action(0);
+            if (key==NAV_BACK || key==END_SESSION) {
+                oracle_input(NAV_BACK,false,true);
+                log_line("APP READING CANCELLED");
+                return -1;
+            }
+        }
+#endif
 #ifdef VOICE_WAKE
         speaker_service();
 #endif
@@ -920,6 +952,27 @@ static enum reply_result receive_packets(bool queued) {
     return ok ? REPLY_READY : REPLY_BROKEN;
 }
 enum reply_result receive_answer(void) { return receive_packets(false); }
+#ifdef VOICE_OFFICIAL_LCD
+bool xz_interpret_result(const char *result,const char *instruction) {
+    /* The platform accepts spoken turns and requests the exact local draw via MCP. */
+    extern const uint8_t app_audio[], app_audio_end[];
+    if (strpbrk(result,"\"\\\r\n") || strpbrk(instruction,"\"\\\r\n") ||
+        !online || !audio_link_begin()) return false;
+    turn_ms=commit_ms=now_ms();
+    fixture=played=app_draw_served=false;
+    bool ok=listen_event("start","manual");
+    unsigned stamp=0;
+    for (const uint8_t *p=app_audio; ok && p<app_audio_end; p+=90,stamp+=60)
+        ok=xz_udp_voice(p,90,stamp);
+    if (ok) ok=listen_event("stop","manual");
+    if (ok) {
+        commit_ms=now_ms();
+        log_line("APP PROMPT SENT");
+        ok=receive_answer()==REPLY_READY && app_draw_served;
+    }
+    return audio_link_end() && ok;
+}
+#endif
 bool xiaozhi_played(void) { return played; }
 
 #ifdef VOICE_WAKE

@@ -13,6 +13,7 @@ void log_line(const char*);
 void lcd_board_start(void);
 void lcd_board_write(int x, int y, int w, int h, const uint16_t* rgb);
 extern const uint8_t official_faces[], official_common_font[];
+void oracle_ui_font(const lv_font_t *font);
 }
 LV_FONT_DECLARE(font_material_symbols_14_1);
 LV_FONT_DECLARE(font_material_symbols_30_4);
@@ -90,6 +91,7 @@ static void initialize() {
     lv_display_set_buffers(display,draw_buffer,nullptr,sizeof(draw_buffer),LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display,flush);
     theme.text.value = cbin_font_create(const_cast<uint8_t*>(official_common_font));
+    oracle_ui_font(theme.text.value);
     LV_ASSERT_NULL(theme.text.value);
     theme.icon.value = &font_material_symbols_14_1;
     theme.large.value = &font_material_symbols_30_4;
@@ -168,6 +170,8 @@ extern "C" void official_status(const char *state) {
         label=STANDBY;
         char hint[96];
         std::snprintf(hint,sizeof(hint),WAKE_WORD_HINT,wake_word);
+        size_t used=std::strlen(hint);
+        std::snprintf(hint+used,sizeof(hint)-used," · 右键应用");
         ui.SetChatMessage("system",!std::strcmp(state,wake_state) ? hint : "按键开始");
         display_emotion("neutral");
     } else if (!std::strcmp(state,"LISTENING")) {

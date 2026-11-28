@@ -1,4 +1,7 @@
 #include "voice.h"
+#ifdef VOICE_OFFICIAL_LCD
+#include "oracle.h"
+#endif
 #include "stm32f413xx.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -203,12 +206,14 @@ int take_volume_steps(void) {
     return steps;
 }
 /* Shield NAV is pulled up by 1k. Up 4.7k, down 220R, center 470R to ground. */
-enum nav_key { NAV_OPEN, NAV_CENTER, NAV_UP, NAV_DOWN, NAV_OTHER };
+enum nav_key { NAV_OPEN, NAV_CENTER, NAV_UP, NAV_DOWN, NAV_LEFT, NAV_RIGHT, NAV_OTHER };
 static enum nav_key nav_key(unsigned adc) {
     if (adc > 3720) return NAV_OPEN;
     if (adc >= 2900 && adc <= 3620) return NAV_UP;
     if (adc >= 450 && adc <= 1000) return NAV_DOWN;
     if (adc >= 1060 && adc <= 1600) return NAV_CENTER;
+    if (adc < 220) return NAV_LEFT;
+    if (adc >= 1750 && adc <= 2370) return NAV_RIGHT;
     return NAV_OTHER;
 }
 #endif
@@ -248,8 +253,18 @@ static void inputs(void *unused) {
         if (stable < 5 && ++stable == 5) {
             if (held == NAV_OPEN) {
                 if (key == NAV_CENTER) action = BUTTON_TALK;
-                if (key == NAV_UP) step_volume(1);
-                if (key == NAV_DOWN) step_volume(-1);
+#ifdef VOICE_OFFICIAL_LCD
+                if (key == NAV_RIGHT) action=NAV_FORWARD;
+                if (key == NAV_LEFT) action=NAV_BACK;
+                if (oracle_page_now()!=APP_CLOSED && oracle_page_now()!=APP_READING) {
+                    if (key == NAV_UP) action=NAV_PREV;
+                    if (key == NAV_DOWN) action=NAV_NEXT;
+                } else
+#endif
+                {
+                    if (key == NAV_UP) step_volume(1);
+                    if (key == NAV_DOWN) step_volume(-1);
+                }
             }
             held = key;
         }
@@ -268,6 +283,13 @@ static void inputs(void *unused) {
             console_read = (console_read + 1) % sizeof console_ring;
             if (c == '\r' || c == '\n') {
                 cmd[len] = 0;
+#ifdef VOICE_OFFICIAL_LCD
+                if (!strcmp(cmd,"RIGHT")) action=NAV_FORWARD;
+                if (!strcmp(cmd,"LEFT")) action=NAV_BACK;
+                if (!strcmp(cmd,"UP")) action=NAV_PREV;
+                if (!strcmp(cmd,"DOWN")) action=NAV_NEXT;
+                if (!strcmp(cmd,"OK")) action=BUTTON_TALK;
+#endif
                 if (!strcmp(cmd, "TEST"))
                     action = FIXTURE;
 #ifdef VOICE_WAKE

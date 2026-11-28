@@ -14,7 +14,12 @@
 #define WAKE_PROMPT "SAY YES"
 #endif
 enum action { IDLE, TALK, BUTTON_TALK, FIXTURE, MIC_TEST, LONG_FIXTURE, COLD_FIXTURE, LONG_REPLY,
-              END_SESSION, WAKE_TALK, WAKE_TEST, WAKE_STATS };
+              END_SESSION, WAKE_TALK, WAKE_TEST, WAKE_STATS,
+              NAV_FORWARD, NAV_BACK, NAV_NEXT, NAV_PREV, APP_INTERPRET };
+#ifdef VOICE_OFFICIAL_LCD
+enum action oracle_input(enum action key, bool shake, bool connected);
+bool xz_interpret_result(const char *result, const char *instruction);
+#endif
 void hw_init(void);
 void ui_start(void);
 enum action next_action(unsigned timeout_ms);

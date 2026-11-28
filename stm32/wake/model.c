@@ -76,6 +76,10 @@ void wake_features(const int16_t *hop) {
     }
 }
 
+#if defined(VOICE_OFFICIAL_LCD) && !defined(VOICE_MANDARIN)
+/* The English DS-CNN runs from the resource slot to leave the interrupt stack in SRAM. */
+__attribute__((noinline,section(".text.lcd_english_classifier")))
+#endif
 int wake_classify(int *score) {
     WakeMemory *m = wake_memory();
     const WakeWeights *w = &m->weights;

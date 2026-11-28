@@ -59,6 +59,7 @@ def call(fn,*args):
     cpu.emu_start(sym[fn]|1,0x21000800,count=20_000_000)
     if cpu.reg_read(UC_ARM_REG_PC)!=0x21000800:
         raise RuntimeError(f"{fn} stopped at {cpu.reg_read(UC_ARM_REG_PC):#x}")
+    return cpu.reg_read(UC_ARM_REG_R0)
 def refresh():
     global tick
     tick+=100
@@ -93,3 +94,56 @@ preview=Image.new("RGB",(392,160),"#cccccc")
 for i,im in enumerate(screens): preview.paste(im,(132*i,0))
 preview.resize((784,320),Image.Resampling.NEAREST).save(out/"official-lcd.png")
 print("PASS: classic upstream LVGL, full-screen RGB565 flush, different user/TTS subtitles and emotion")
+
+if "oracle_input" in sym:
+    # Actions match voice.h. Exercise the same controller as the five-way switch.
+    right,left,down,up,interpret=12,13,14,15,16
+    ok=2
+    def key(action,shake=False,online=True):
+        return call("oracle_input",action,int(shake),int(online))
+    rng=sym["random_word"]&~1
+    cpu.mem_write(rng,b"\x70\x47")
+    random_value=7
+    cpu.hook_add(UC_HOOK_CODE,lambda *_:cpu.reg_write(UC_ARM_REG_R0,random_value),begin=rng,end=rng)
+    def state(): return call("oracle_page_now")
+    key(right); refresh()
+    assert state()==1
+    views=[panel.copy()]
+    result_ptr=next(value for name,value in sym.items() if name.partition(".")[0]=="result")
+    for app in range(4):
+        if app: key(down)
+        key(ok)
+        if app==2: key(up)  # choose Pisces from Aries by wrapping
+        refresh()
+        assert state()==2
+        key(0 if app==0 else ok,shake=app==0)
+        assert state()==3
+        refresh(); a=panel.copy()
+        key(0); refresh()
+        assert ImageChops.difference(a,panel).crop((16,25,112,81)).getbbox(), f"Static artwork for app {app}"
+        tick+=1600
+        key(0); refresh()
+        assert state()==4
+        views.append(panel.copy())
+        tick+=700
+        assert key(0,online=False)==0 and state()==4
+        assert key(0)==interpret and key(0)==0
+        call("oracle_finished",0)
+        original=bytes(cpu.mem_read(result_ptr,80))
+        key(ok); tick+=700
+        assert key(0)==interpret and bytes(cpu.mem_read(result_ptr,80))==original
+        call("oracle_finished",1)
+        key(left); assert state()==1
+    outcomes=[]
+    for random_value,name in enumerate(("阴杯","圣杯","圣杯","笑杯")):
+        key(ok); key(ok); tick+=1600; key(0); refresh()
+        text=bytes(cpu.mem_read(result_ptr,80)).split(b"\0")[0].decode()
+        assert state()==4 and text.startswith(name)
+        outcomes.append(panel.crop((16,25,112,81)).tobytes())
+        key(left)
+    assert len(set(outcomes))==4, "Both cup faces should match the draw, including the two mixed orders"
+    key(left); refresh(); assert state()==0
+    gallery=Image.new("RGB",(128*len(views),160))
+    for i,img in enumerate(views): gallery.paste(img,(128*i,0))
+    gallery.resize((gallery.width*2,320),Image.Resampling.NEAREST).save(out/"apps-preview.png")
+    print("PASS: four animations, five-way navigation, shake draw, zodiac wrap, offline result, single submit and same-result retry")

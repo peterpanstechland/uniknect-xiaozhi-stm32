@@ -84,7 +84,15 @@ def main():
     def contents(view):
         return read(view)["result"]["content"][0]["text"]
     tools=request("tools/list",{})["result"]["tools"]
-    assert {t["name"] for t in tools}=={"self.board.get_readings","self.audio_speaker.set_volume"}
+    assert {t["name"] for t in tools}=={"self.board.get_readings","self.audio_speaker.set_volume","self.divination.get_draw"}
+    draw_tool={"name":"self.divination.get_draw","arguments":{}}
+    assert "error" in request("tools/call",draw_tool)
+    cpu.mem_write(addr("page"),b"\x05")  # APP_READING
+    cpu.mem_write(addr("app"),struct.pack("<I",3))
+    cpu.mem_write(addr("result"),"圣杯 · 一平一凸".encode()+b"\0")
+    draw=request("tools/call",draw_tool)["result"]["content"][0]["text"]
+    assert "圣杯 · 一平一凸" in draw and "民俗掷筊" in draw
+    cpu.mem_write(addr("page"),b"\0")
     assert "28.1 C" in contents("environment") and "1193/4095" in contents("environment")
     assert "shakes=2" in contents("motion")
     assert "error" in read("invalid")

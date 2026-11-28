@@ -117,6 +117,12 @@ if a.sensors:
     sources.append(asset)
 if official_lcd:
     from lcd.build_lcd import library
+    from lcd.app_request import prepare
+    frames = prepare(out)
+    request_asset = out/"app_request.S"
+    request_asset.write_text('.section .rodata.app_request,"a",%progbits\n.global app_audio,app_audio_end\n'
+                             f'app_audio:\n.incbin "{frames.as_posix()}"\napp_audio_end:\n')
+    sources.append(request_asset)
     flags.append("-DVOICE_OFFICIAL_LCD")
     extra_libs.append(library(arm,out, mandarin=bool(a.mandarin_model), sensors=a.sensors))
 
