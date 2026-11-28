@@ -1,0 +1,12 @@
+#pragma once
+#define MBEDTLS_SHA1_C
+#define MBEDTLS_BASE64_C
+#ifdef VOICE_XZ_MQTT
+#define MBEDTLS_AES_C
+#define MBEDTLS_CIPHER_MODE_CTR
+#define MBEDTLS_AES_FEWER_TABLES
+#define MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+#endif
+#ifdef VOICE_XIAOZHI
+#define MBEDTLS_SHA256_C
+#endif
