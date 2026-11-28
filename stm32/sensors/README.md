@@ -42,3 +42,15 @@ python -X utf8 lcd/load_slot.py --switch sensors
 加载器备份原 Flash，核对当前资源后更新末尾 512 KiB，并把助手加载到 SRAM。复位会启动原来的固件；再次运行这个助手用 `lcd/load_slot.py --sram-only`。切回上一版中文语音助手用 `lcd/load_slot.py --switch mandarin`，需要保留上一版 ELF。已有资源来自另一份构建时，使用对应的旧 ELF 作为 `--previous-elf`。
 
 串口日志里，`XZ MCP BOARD TOOLS LISTED` 表示平台发来了工具清单请求。一次问答真正读取设备时会出现 `XZ MCP SENSOR CALL environment`、`motion`、`gnss` 或 `location`。摇晃提示音的开始与完成分别记作 `IMU SHAKE / LOCAL FEEDBACK` 和 `IMU SHAKE / PLAY END`。
+
+### 复现实验
+
+2026-11-28 的实板测试中，板上温度控件读回 28.9 °C。待命时向固件注入一次临时测试通知，EC200U 完成了本地 MP3 播放，真实摇晃计数仍为 0。启动时平台请求了工具清单，GNSS 返回 CME 516。要确认一次真人语音问答，可对照问题所选视图的工具调用日志与屏幕字幕。手摇测试应同时看到计数增加以及播放完成回执。
+
+以下命令在 `stm32` 目录运行。回放使用编译好的 Cortex-M4 ELF，给虚拟的模组和加速度计提供测试读数。它检查工具请求与响应、未定位时的报告、位置查询的坐标范围，以及静置、单次倾斜、连续摇晃和冷却时间。彩屏测试检查温度出现和旧值清除后的像素。
+
+```powershell
+python -m pip install unicorn==2.1.4 pyelftools pillow
+python -X utf8 sensors/check_mcp.py --elf build/xiaozhi-wake-sensors-lcd-slot/voice.elf
+python -X utf8 lcd/check_lcd.py --elf build/xiaozhi-wake-sensors-lcd-slot/voice.elf
+```

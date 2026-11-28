@@ -10,7 +10,7 @@ from elftools.elf.elffile import ELFFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"build/kws-emulator"))
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
-from unicorn.arm_const import UC_CPU_ARM_CORTEX_M4, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_LR
+from unicorn.arm_const import UC_CPU_ARM_CORTEX_M4, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_LR
 
 
 def main():
@@ -54,24 +54,28 @@ def main():
     stub("get_line",read_line)
     stub("xz_mqtt_publish",publish)
     stub("log_line")
-    stub("now_ms",lambda:cpu.reg_write(UC_ARM_REG_R0,10000))
+    tick=10000
+    stub("now_ms",lambda:cpu.reg_write(UC_ARM_REG_R0,tick))
     for fn in ("vPortEnterCritical","vPortExitCritical"):
         if fn in symbols: stub(fn)
     cpu.mem_write(addr("data"),struct.pack("<6i4I2?2x",281,492,1193,0,20,998,9800,9995,2,7000,True,True))
     cpu.mem_write(addr("engine"),b"\1")
     cpu.mem_write(addr("nmea"),b"\1")
     cpu.mem_write(addr("session"),b"test-session\0")
+    def call(function,argument):
+        cpu.reg_write(UC_ARM_REG_R0,argument)
+        cpu.reg_write(UC_ARM_REG_SP,0x2100fff8)
+        cpu.reg_write(UC_ARM_REG_LR,0x21000801)
+        cpu.emu_start(addr(function)|1,0x21000800,count=2_000_000)
+        assert cpu.reg_read(UC_ARM_REG_PC)==0x21000800
+        return cpu.reg_read(UC_ARM_REG_R0)
     def request(method,params):
         payload={"jsonrpc":"2.0","id":7,"method":method,"params":params}
         body=json.dumps({"type":"mcp","session_id":"test-session","payload":payload}).encode()+b"\0"
         ptr=addr("payload")
         cpu.mem_write(ptr,body)
-        cpu.reg_write(UC_ARM_REG_R0,ptr)
-        cpu.reg_write(UC_ARM_REG_SP,0x2100fff8)
-        cpu.reg_write(UC_ARM_REG_LR,0x21000801)
         messages.clear()
-        cpu.emu_start(addr("speaker_rpc")|1,0x21000800,count=2_000_000)
-        assert cpu.reg_read(UC_ARM_REG_PC)==0x21000800 and len(messages)==1
+        assert call("speaker_rpc",ptr) and len(messages)==1
         response=messages[0]
         assert response["session_id"]=="test-session" and response["payload"]["id"]==7
         return response["payload"]
@@ -92,6 +96,28 @@ def main():
     assert "fix=3D" in contents("gnss") and "1.00000" not in contents("gnss")
     assert "latitude=1.00000 longitude=2.00000" in contents("location")
     print("PASS: MCP list/call, environment, motion, unsupported view, searching, GSV signal, fix and coordinate scoping")
+    # Replay raw LIS2DH12 samples through the compiled sensor polling and gesture code.
+    cpu.mem_write(addr("data"),bytes(44))
+    cpu.mem_write(addr("lis_ready"),b"\1")
+    cpu.mem_write(addr("climate_due"),struct.pack("<I",tick+60000))
+    def accelerometer():
+        assert cpu.reg_read(UC_ARM_REG_R0)==0x19
+        cpu.mem_write(cpu.reg_read(UC_ARM_REG_R3),struct.pack("<3h",x_mg*8,0,1000*8))
+        cpu.reg_write(UC_ARM_REG_R0,1)
+    stub("transfer",accelerometer)
+    x_mg=0
+    def trajectory(levels):
+        nonlocal tick,x_mg
+        for x_mg in levels:
+            tick+=80
+            call("sensors_poll",1193)
+    trajectory([0,10,-12,14,900,890,886])
+    assert not call("sensors_take_shake",1200)
+    trajectory([880]*10+[-900,900,-900])
+    assert call("sensors_take_shake",1200) and not call("sensors_take_shake",1200)
+    trajectory([900,-900]*4)
+    assert not call("sensors_take_shake",1200)
+    print("PASS: stationary noise and a single tilt rejected, repeated shakes trigger once with cooldown")
 
 if __name__=="__main__":
     main()
